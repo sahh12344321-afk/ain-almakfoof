@@ -387,7 +387,7 @@
   function cleanLine(l){
     let t = (l.words || []).filter(w => w.confidence >= 40 && (!/[A-Za-z]/.test(w.text) || w.confidence >= 85)).map(w => w.text).join(' ');
     t = t.replace(/[|_~^=©®«»"“”#\[\]{}<>\\\/*@$%&+]+/g, ' ').replace(/\s+/g, ' ').trim();
-    return t.split(' ').filter(w => /[؀-ۿA-Za-z]{2,}|\d{2,}/.test(w)).join(' ');
+    return t.split(' ').filter(w => /[ء-يA-Za-z]{2,}|\d{2,}/.test(w)).join(' ');
   }
   function fixAr(t){
     const ws = t.split(' '), out = [];
@@ -423,7 +423,7 @@
       if(l.confidence < 50) return;
       let t = (l.words && l.words.length) ? l.words.filter(w => w.confidence >= 45 && (!/[A-Za-z]/.test(w.text) || w.confidence >= 85)).map(w => w.text).join(' ') : l.text;
       t = t.replace(/[|_~^=©®«»"“”#\[\]{}<>\\\/*@$%&+]+/g, ' ').replace(/\s+/g, ' ').trim();
-      t = t.split(' ').filter(w => /[؀-ۿA-Za-z]{2,}|\d{2,}/.test(w)).join(' ');
+      t = t.split(' ').filter(w => /[ء-يA-Za-z]{2,}|\d{2,}/.test(w)).join(' ');
       if(t) out.push(t);
     });
     const s = out.join(' ');
@@ -439,9 +439,18 @@
         for(const c of canvases){ const r = await w.recognize(c); results.push({H: c.height, lines: r.data.lines}); }
         return mergeOCR(results);
       };
+      const good = t => t ? t.split(' ').filter(x => x.length >= 3).length : 0;
       let text = await run([grayCanvas(src), toCanvas(src)], '4');
-      if(!text){ procMsg.textContent = 'أحاول بطريقة ثانية...'; text = await run([grayCanvas(src), toCanvas(src)], '3'); }
-      for(const deg of [90, 270]){ if(text) break; procMsg.textContent = 'أدوّر الصورة وأحاول...'; text = await run([grayCanvas(rotate(src, deg))], '4'); }
+      const tries = [
+        () => run([grayCanvas(src), toCanvas(src)], '3'),
+        () => run([grayCanvas(rotate(src, 90))], '4'),
+        () => run([grayCanvas(rotate(src, 270))], '4'),
+      ];
+      for(const t of tries){
+        if(good(text) >= 5) break;
+        procMsg.textContent = 'أحاول بطريقة ثانية...';
+        const r = await t(); if(good(r) > good(text)) text = r;
+      }
       await w.setParameters({tessedit_pageseg_mode: '4'});
       setText(text);
       proc.classList.remove('show'); show('reading'); play();
