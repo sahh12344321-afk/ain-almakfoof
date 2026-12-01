@@ -378,6 +378,38 @@
     x.putImageData(img, 0, 0);
     return c;
   }
+  function cleanLine(l){
+    let t = (l.words || []).filter(w => w.confidence >= 40 && (!/[A-Za-z]/.test(w.text) || w.confidence >= 85)).map(w => w.text).join(' ');
+    t = t.replace(/[|_~^=©®«»"“”#\[\]{}<>\\\/*@$%&+]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return t.split(' ').filter(w => /[؀-ۿA-Za-z]{2,}|\d{2,}/.test(w)).join(' ');
+  }
+  function fixAr(t){
+    const ws = t.split(' '), out = [];
+    for(let i = 0; i < ws.length; i++){
+      let w = ws[i];
+      if(w === 'ال' && i + 1 < ws.length){ out.push('ال' + ws[++i]); continue; }
+      if(w === 'إل' || w === 'الى') w = 'إلى';
+      else if(w === 'عل') w = 'على';
+      else if(/^نال[؀-ۿ]{3,}$/.test(w)){ out.push('من'); w = w.slice(1); }
+      out.push(w);
+    }
+    return out.join(' ');
+  }
+  function mergeOCR(results){
+    const all = [];
+    results.forEach(r => (r.lines || []).forEach(l => {
+      const t = cleanLine(l);
+      if(t && l.confidence >= 35) all.push({y: (l.bbox.y0 + l.bbox.y1) / 2 / r.H, h: (l.bbox.y1 - l.bbox.y0) / r.H, conf: l.confidence, t});
+    }));
+    all.sort((a, b) => a.y - b.y);
+    const groups = [];
+    all.forEach(l => {
+      const g = groups.find(g => Math.abs(g.y - l.y) < Math.max(g.h, l.h) * 0.6);
+      if(g){ if(l.conf > g.best.conf) g.best = l; } else groups.push({y: l.y, h: l.h, best: l});
+    });
+    const s = fixAr(groups.sort((a, b) => a.y - b.y).map(g => g.best.t).join(' '));
+    return (s.match(/[؀-ۿA-Za-z]/g) || []).length >= 6 ? s : '';
+  }
   function cleanOCR(d){
     const lines = (d.lines && d.lines.length) ? d.lines : [{text: d.text || '', confidence: 100, words: []}];
     const out = [];
@@ -395,13 +427,12 @@
     procMsg.textContent = 'جاري قراءة النص...'; proc.classList.add('show');
     try{
       const w = await getWorker();
-      let best = '', bestScore = -1;
+      const results = [];
       for(const c of [grayCanvas(src), toCanvas(src)]){
         const r = await w.recognize(c);
-        const t = cleanOCR(r.data), score = (t.match(/[؀-ۿ]/g) || []).length * (r.data.confidence / 100);
-        if(score > bestScore){ bestScore = score; best = t; }
+        results.push({H: c.height, lines: r.data.lines});
       }
-      setText(best);
+      setText(mergeOCR(results));
       proc.classList.remove('show'); show('reading'); play();
     }catch(e){
       proc.classList.remove('show');
