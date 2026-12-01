@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>عين المكفوف – النموذج الأولي التفاعلي</title>
+<style>
+  :root{
+    --navy:#0B1F3A; --navy2:#13305A; --navy3:#1D4277;
+    --amber:#FFC727; --amber2:#FFB000; --white:#FFFFFF; --muted:#B8C7DD;
+    --ok:#3DDC97;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:"Tajawal","Cairo","Segoe UI","Noto Sans Arabic","DejaVu Sans",Tahoma,sans-serif;
+    background:#E9EEF5; color:var(--white);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:14px; padding:20px 10px; min-height:100vh;
+  }
+  .hint{color:#334;font-size:14px;text-align:center}
+  .hint b{color:var(--navy)}
+  .phone{
+    width:390px; height:780px; border-radius:46px; background:#000; padding:12px;
+    box-shadow:0 20px 50px rgba(11,31,58,.35); position:relative; flex-shrink:0;
+  }
+  .screen-wrap{width:100%;height:100%;border-radius:36px;overflow:hidden;background:var(--navy);position:relative}
+  .notch{position:absolute;top:12px;left:50%;transform:translateX(-50%);width:120px;height:26px;background:#000;border-radius:0 0 16px 16px;z-index:20}
+  .screen{position:absolute;inset:0;display:none;flex-direction:column;padding:46px 20px 18px;background:var(--navy)}
+  .screen.active{display:flex}
+  .status{position:absolute;top:14px;right:28px;left:28px;display:flex;justify-content:space-between;font-size:12px;color:var(--muted);z-index:10}
+  /* common */
+  .topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .topbar h2{font-size:21px}
+  .iconbtn{width:46px;height:46px;border-radius:14px;background:var(--navy2);border:2px solid var(--navy3);color:var(--white);font-size:22px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .iconbtn:focus-visible,.btn:focus-visible,.tile:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+  .btn{display:flex;align-items:center;justify-content:center;gap:10px;border:none;border-radius:18px;font:inherit;font-weight:700;cursor:pointer;transition:transform .08s}
+  .btn:active,.tile:active{transform:scale(.97)}
+  .btn-primary{background:var(--amber);color:var(--navy);font-size:22px;height:68px;width:100%}
+  .btn-ghost{background:transparent;border:2px solid var(--muted);color:var(--white);font-size:17px;height:54px;width:100%}
+  .chip{display:inline-flex;align-items:center;gap:6px;background:rgba(61,220,151,.15);color:var(--ok);border:1px solid var(--ok);padding:5px 12px;border-radius:999px;font-size:13px;font-weight:700}
+  .bottomnav{margin-top:auto;display:flex;justify-content:space-around;background:var(--navy2);border-radius:20px;padding:8px 4px}
+  .bottomnav button{background:none;border:none;color:var(--muted);font:inherit;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;padding:4px 10px;border-radius:12px}
+  .bottomnav button span{font-size:22px}
+  .bottomnav button.on{color:var(--amber)}
+  /* splash */
+  #splash{align-items:center;justify-content:center;text-align:center;gap:18px;background:radial-gradient(circle at 50% 35%,#1D4277 0%,#0B1F3A 65%)}
+  #splash h1{font-size:38px;color:var(--amber)}
+  #splash p{color:var(--muted);font-size:18px;line-height:1.7}
+  #splash .btn-primary{margin-top:40px}
+  #splash small{color:var(--muted);font-size:13px}
+  /* home */
+  .greet{font-size:24px;font-weight:800;line-height:1.5;margin-bottom:16px}
+  .greet span{color:var(--amber)}
+  .tiles{display:flex;flex-direction:column;gap:12px}
+  .tile{display:flex;align-items:center;gap:14px;background:var(--navy2);border:2px solid var(--navy3);border-radius:22px;padding:16px;cursor:pointer;text-align:right;color:var(--white);font:inherit}
+  .tile .ic{width:58px;height:58px;border-radius:16px;background:var(--amber);color:var(--navy);display:flex;align-items:center;justify-content:center;font-size:30px;flex-shrink:0}
+  .tile b{display:block;font-size:20px}
+  .tile small{color:var(--muted);font-size:14px}
+  .mic{margin:16px auto 8px;width:96px;height:96px;border-radius:50%;background:var(--amber);color:var(--navy);border:6px solid rgba(255,199,39,.3);font-size:42px;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 0 0 10px rgba(255,199,39,.12)}
+  .miclabel{text-align:center;color:var(--muted);font-size:14px;margin-bottom:8px}
+  /* camera */
+  #camera{background:#05101F;padding-left:0;padding-right:0}
+  #camera .topbar{padding:0 20px}
+  .viewfinder{flex:1;margin:0 20px;border-radius:24px;background:linear-gradient(160deg,#3a3a3a,#1b1b1b);position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}
+  .paper{width:62%;height:62%;background:#F4F1E8;border-radius:6px;transform:rotate(-4deg);padding:18px 14px;display:flex;flex-direction:column;gap:9px;box-shadow:0 8px 20px rgba(0,0,0,.5)}
+  .paper i{display:block;height:8px;background:#9a9a9a;border-radius:4px}
+  .paper i:nth-child(1){width:70%;height:12px;background:#555;margin-bottom:6px}
+  .paper i:nth-child(3){width:85%}.paper i:nth-child(5){width:60%}.paper i:nth-child(7){width:75%}
+  .corners{position:absolute;inset:16%;border:3px dashed var(--amber);border-radius:10px}
+  .guide{position:absolute;top:14px;right:14px;left:14px;background:rgba(11,31,58,.92);border:2px solid var(--amber);border-radius:16px;padding:10px 12px;font-size:16px;font-weight:700;display:flex;gap:8px;align-items:center}
+  .vib{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);padding:6px 14px;border-radius:999px;font-size:13px;color:var(--muted);white-space:nowrap}
+  .shutter-row{display:flex;align-items:center;justify-content:space-around;padding:18px 20px 4px}
+  .shutter{width:88px;height:88px;border-radius:50%;background:var(--white);border:7px solid var(--amber);cursor:pointer}
+  .smallbtn{width:56px;height:56px;border-radius:50%;background:var(--navy2);border:2px solid var(--navy3);color:var(--white);font-size:24px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .processing{position:absolute;inset:0;background:rgba(5,16,31,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-size:20px;font-weight:700;z-index:5}
+  .processing.show{display:flex}
+  .spinner{width:56px;height:56px;border-radius:50%;border:6px solid var(--navy3);border-top-color:var(--amber);animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  /* reading */
+  .textcard{background:var(--white);color:#111;border-radius:22px;padding:18px;font-size:21px;line-height:1.9;margin:12px 0;flex:1;overflow:auto}
+  .textcard .w.hl{background:var(--amber);border-radius:6px;padding:0 3px}
+  .player{display:flex;align-items:center;justify-content:center;gap:18px;margin:6px 0 12px}
+  .play{width:84px;height:84px;border-radius:50%;background:var(--amber);color:var(--navy);border:none;font-size:36px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .speed{display:flex;gap:6px}
+  .speed button{background:var(--navy2);color:var(--white);border:2px solid var(--navy3);border-radius:12px;font:inherit;font-weight:700;padding:8px 10px;cursor:pointer}
+  .speed button.on{background:var(--amber);color:var(--navy);border-color:var(--amber)}
+  .actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  .actions button{background:var(--navy2);border:2px solid var(--navy3);color:var(--white);border-radius:16px;font:inherit;font-size:14px;font-weight:700;padding:10px 4px;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer}
+  .actions button span{font-size:24px}
+  /* saved */
+  .list{display:flex;flex-direction:column;gap:10px}
+  .item{display:flex;align-items:center;gap:12px;background:var(--navy2);border:2px solid var(--navy3);border-radius:18px;padding:14px;cursor:pointer;color:var(--white);font:inherit;text-align:right}
+  .item .ic{font-size:28px}
+  .item b{display:block;font-size:17px}
+  .item small{color:var(--muted)}
+  .item .go{margin-right:auto;font-size:22px;color:var(--amber)}
+  /* settings */
+  .set{background:var(--navy2);border:2px solid var(--navy3);border-radius:18px;padding:14px;margin-bottom:10px}
+  .set label{display:block;font-weight:700;font-size:17px;margin-bottom:10px}
+  .seg{display:flex;gap:8px}
+  .seg button{flex:1;background:transparent;border:2px solid var(--muted);color:var(--white);border-radius:12px;font:inherit;font-weight:700;padding:9px;cursor:pointer}
+  .seg button.on{background:var(--amber);border-color:var(--amber);color:var(--navy)}
+  .row{display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:17px}
+  .toggle{width:58px;height:32px;border-radius:999px;background:var(--navy3);position:relative;cursor:pointer;border:none}
+  .toggle::after{content:"";position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;background:var(--white);transition:.2s}
+  .toggle.on{background:var(--ok)}
+  .toggle.on::after{right:30px}
+  input[type=range]{width:100%;accent-color:var(--amber)}
+  /* voice */
+  #voice{align-items:center;text-align:center}
+  .waves{margin:60px 0 26px;width:170px;height:170px;border-radius:50%;background:rgba(255,199,39,.12);display:flex;align-items:center;justify-content:center;animation:pulse 1.6s ease-in-out infinite}
+  .waves div{width:110px;height:110px;border-radius:50%;background:var(--amber);color:var(--navy);font-size:52px;display:flex;align-items:center;justify-content:center}
+  @keyframes pulse{50%{box-shadow:0 0 0 22px rgba(255,199,39,.08)}}
+  .listen{font-size:26px;font-weight:800}
+  .said{margin:18px 0;background:var(--navy2);border:2px dashed var(--amber);border-radius:16px;padding:14px;font-size:19px;width:100%}
+  .cmds{color:var(--muted);font-size:14px;line-height:1.9;margin-bottom:auto}
+  .toast{position:absolute;bottom:90px;left:50%;transform:translateX(-50%);background:var(--ok);color:var(--navy);font-weight:800;padding:10px 18px;border-radius:999px;opacity:0;transition:.3s;z-index:30;white-space:nowrap}
+  .toast.show{opacity:1}
+  body.shot{background:transparent;padding:0;gap:0}
+  body.shot .hint{display:none}
+</style>
+</head>
+<body>
+<p class="hint">نموذج أولي تفاعلي لتطبيق <b>عين المكفوف</b> — اضغطي على الأزرار للتنقل بين الشاشات</p>
+
+<div class="phone">
+ <div class="screen-wrap">
+  <div class="notch"></div>
+  <div class="status"><span>9:41</span><span>📶 🔋</span></div>
+
+  <!-- 1 Splash -->
+  <section class="screen" id="splash" aria-label="شاشة البداية">
+    <svg width="150" height="150" viewBox="0 0 120 120" aria-hidden="true">
+      <circle cx="60" cy="60" r="56" fill="#13305A" stroke="#FFC727" stroke-width="4"/>
+      <path d="M18 60 Q60 22 102 60 Q60 98 18 60Z" fill="#fff"/>
+      <circle cx="60" cy="60" r="17" fill="#0B1F3A"/>
+      <circle cx="60" cy="60" r="7" fill="#FFC727"/>
+      <path d="M86 40 q8 20 0 40" stroke="#FFC727" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <path d="M96 32 q13 28 0 56" stroke="#FFC727" stroke-width="5" fill="none" stroke-linecap="round" opacity=".7"/>
+    </svg>
+    <h1>عين المكفوف</h1>
+    <p>وجّه الكاميرا على أي نص<br>ونقرأه لك بصوت واضح</p>
+    <button class="btn btn-primary" data-go="home">ابدأ ◀</button>
+    <small>🔊 التطبيق يرشدك بالصوت في كل خطوة</small>
+  </section>
+
+  <!-- 2 Home -->
+  <section class="screen" id="home" aria-label="الشاشة الرئيسية">
+    <div class="topbar">
+      <svg width="44" height="44" viewBox="0 0 120 120" aria-label="شعار عين المكفوف"><circle cx="60" cy="60" r="56" fill="#13305A" stroke="#FFC727" stroke-width="6"/><path d="M18 60 Q60 22 102 60 Q60 98 18 60Z" fill="#fff"/><circle cx="60" cy="60" r="17" fill="#0B1F3A"/><circle cx="60" cy="60" r="7" fill="#FFC727"/></svg>
+      <h2>عين المكفوف</h2>
+      <button class="iconbtn" data-go="settings" aria-label="الإعدادات">⚙️</button>
+    </div>
+    <div class="greet">هلا فيك 👋<br><span>وش تبي أقرأ لك اليوم؟</span></div>
+    <div class="tiles">
+      <button class="tile" data-go="camera"><div class="ic">📷</div><div><b>اقرأ بالكاميرا</b><small>ورقة، لوحة، علبة منتج</small></div></button>
+      <button class="tile" data-go="reading"><div class="ic">🖼️</div><div><b>اقرأ من صورة أو ملف</b><small>من الاستوديو أو PDF</small></div></button>
+      <button class="tile" data-go="saved"><div class="ic">🗂️</div><div><b>المحفوظات</b><small>النصوص اللي حفظتها</small></div></button>
+    </div>
+    <button class="mic" data-go="voice" aria-label="اضغط وتكلم">🎤</button>
+    <div class="miclabel">اضغط وتكلّم: "اقرأ لي الورقة"</div>
+    <nav class="bottomnav">
+      <button class="on" data-go="home"><span>🏠</span>الرئيسية</button>
+      <button data-go="saved"><span>🗂️</span>المحفوظات</button>
+      <button data-go="settings"><span>⚙️</span>الإعدادات</button>
+    </nav>
+  </section>
+
+  <!-- 3 Camera -->
+  <section class="screen" id="camera" aria-label="شاشة الكاميرا">
+    <div class="topbar">
+      <button class="iconbtn" data-go="home" aria-label="رجوع">→</button>
+      <h2>وجّه الكاميرا على النص</h2>
+      <button class="iconbtn" aria-label="الفلاش">⚡</button>
+    </div>
+    <div class="viewfinder">
+      <div class="paper"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="corners"></div>
+      <div class="guide">🔊 النص واضح.. ثبّت الجوال واضغط التصوير</div>
+      <div class="vib">📳 اهتزاز خفيف = النص داخل الإطار</div>
+      <div class="processing" id="proc"><div class="spinner"></div>جاري قراءة النص...<small style="font-size:14px;color:var(--muted)">بدون إنترنت</small></div>
+    </div>
+    <div class="shutter-row">
+      <button class="smallbtn" data-go="reading" aria-label="اختيار صورة">🖼️</button>
+      <button class="shutter" id="shoot" aria-label="صوّر واقرأ"></button>
+      <button class="smallbtn" data-go="voice" aria-label="أمر صوتي">🎤</button>
+    </div>
+  </section>
+
+  <!-- 4 Reading -->
+  <section class="screen" id="reading" aria-label="شاشة القراءة">
+    <div class="topbar">
+      <button class="iconbtn" data-go="home" aria-label="رجوع للرئيسية">→</button>
+      <h2>النص المقروء</h2>
+      <button class="iconbtn" data-go="settings" aria-label="إعدادات الصوت">🔊</button>
+    </div>
+    <div><span class="chip">✓ يقرأ فوراً بدون إنترنت</span></div>
+    <div class="textcard" id="textcard"></div>
+    <div class="player">
+      <div class="speed" id="speed"><button data-r="0.75">0.75×</button><button class="on" data-r="1">1×</button><button data-r="1.5">1.5×</button></div>
+      <button class="play" id="play" aria-label="تشغيل">▶</button>
+    </div>
+    <div class="actions">
+      <button id="saveBtn"><span>💾</span>حفظ</button>
+      <button id="replay"><span>🔁</span>إعادة</button>
+      <button id="shareBtn"><span>📤</span>مشاركة</button>
+    </div>
+  </section>
+
+  <!-- 5 Saved -->
+  <section class="screen" id="saved" aria-label="المحفوظات">
+    <div class="topbar">
+      <button class="iconbtn" data-go="home" aria-label="رجوع">→</button>
+      <h2>المحفوظات</h2>
+      <button class="iconbtn" aria-label="بحث">🔍</button>
+    </div>
+    <div class="list">
+      <button class="item" data-go="reading"><div class="ic">🥛</div><div><b>علبة الحليب</b><small>اليوم • 9:30 ص</small></div><div class="go">◀</div></button>
+      <button class="item" data-go="reading"><div class="ic">📄</div><div><b>خطاب الكلية</b><small>أمس • 4:12 م</small></div><div class="go">◀</div></button>
+      <button class="item" data-go="reading"><div class="ic">🍽️</div><div><b>قائمة المطعم</b><small>28 نوفمبر</small></div><div class="go">◀</div></button>
+      <button class="item" data-go="reading"><div class="ic">💊</div><div><b>نشرة الدواء</b><small>25 نوفمبر</small></div><div class="go">◀</div></button>
+    </div>
+    <nav class="bottomnav">
+      <button data-go="home"><span>🏠</span>الرئيسية</button>
+      <button class="on" data-go="saved"><span>🗂️</span>المحفوظات</button>
+      <button data-go="settings"><span>⚙️</span>الإعدادات</button>
+    </nav>
+  </section>
+
+  <!-- 6 Settings -->
+  <section class="screen" id="settings" aria-label="الإعدادات">
+    <div class="topbar">
+      <button class="iconbtn" data-go="home" aria-label="رجوع">→</button>
+      <h2>الإعدادات</h2>
+      <span style="width:46px"></span>
+    </div>
+    <div class="set"><label>صوت القارئ</label><div class="seg" data-seg><button class="on">عربي فصيح</button><button>لهجة سعودية</button></div></div>
+    <div class="set"><label>سرعة القراءة</label><input type="range" min="1" max="5" value="3" aria-label="سرعة القراءة"></div>
+    <div class="set"><label>حجم الخط</label><div class="seg" data-seg><button>عادي</button><button class="on">كبير</button><button>كبير جداً</button></div></div>
+    <div class="set"><div class="row">الاهتزاز للإرشاد<button class="toggle on" aria-label="الاهتزاز"></button></div></div>
+    <div class="set"><div class="row">التباين العالي<button class="toggle on" aria-label="التباين العالي"></button></div></div>
+    <nav class="bottomnav">
+      <button data-go="home"><span>🏠</span>الرئيسية</button>
+      <button data-go="saved"><span>🗂️</span>المحفوظات</button>
+      <button class="on" data-go="settings"><span>⚙️</span>الإعدادات</button>
+    </nav>
+  </section>
+
+  <!-- 7 Voice -->
+  <section class="screen" id="voice" aria-label="الأوامر الصوتية">
+    <div class="topbar" style="width:100%">
+      <button class="iconbtn" data-go="home" aria-label="إلغاء">✕</button>
+      <h2>الأوامر الصوتية</h2>
+      <span style="width:46px"></span>
+    </div>
+    <div class="waves"><div>🎤</div></div>
+    <div class="listen">أسمعك...</div>
+    <div class="said">"اقرأ لي الورقة اللي قدامي"</div>
+    <div class="cmds">تقدر تقول: "افتح الكاميرا" • "اقرأ آخر نص" • "علّي الصوت"</div>
+    <button class="btn btn-primary" data-go="camera">تم ✓ افتح الكاميرا</button>
+  </section>
+
+  <div class="toast" id="toast">تم الحفظ ✓</div>
+ </div>
+</div>
+
+<script>
+  const TEXT = "حليب طازج كامل الدسم. الحجم: لتر واحد. تاريخ الإنتاج: ١ ديسمبر ٢٠٢٦. تاريخ الانتهاء: ٨ ديسمبر ٢٠٢٦. يحفظ مبرداً بين درجتين وست درجات مئوية.";
+  const card = document.getElementById('textcard');
+  card.innerHTML = TEXT.split(' ').map((w,i)=>'<span class="w" data-i="'+i+'">'+w+'</span>').join(' ');
+  let rate = 1, speaking = false, timer = null;
+
+  function show(id){
+    document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active', s.id===id));
+    if(id!=='reading') stop();
+    try{ history.replaceState(null,'','#'+id); }catch(e){}
+  }
+  document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.go)));
+
+  // camera shutter -> processing -> reading
+  document.getElementById('shoot').addEventListener('click',()=>{
+    const p=document.getElementById('proc'); p.classList.add('show');
+    try{ navigator.vibrate && navigator.vibrate(80); }catch(e){}
+    setTimeout(()=>{ p.classList.remove('show'); show('reading'); play(); },1400);
+  });
+
+  function highlight(i){
+    card.querySelectorAll('.w').forEach(w=>w.classList.toggle('hl', +w.dataset.i===i));
+  }
+  function stop(){
+    speaking=false; clearInterval(timer); highlight(-1);
+    document.getElementById('play').textContent='▶';
+    try{ speechSynthesis.cancel(); }catch(e){}
+  }
+  function play(){
+    stop(); speaking=true; document.getElementById('play').textContent='⏸';
+    const words = TEXT.split(' '); let i=0; highlight(0);
+    timer=setInterval(()=>{ i++; if(i>=words.length){stop();return;} highlight(i); }, 420/rate);
+    try{
+      const u=new SpeechSynthesisUtterance(TEXT); u.lang='ar-SA'; u.rate=rate;
+      speechSynthesis.speak(u);
+    }catch(e){}
+  }
+  document.getElementById('play').addEventListener('click',()=> speaking?stop():play());
+  document.getElementById('replay').addEventListener('click',play);
+  document.querySelectorAll('#speed button').forEach(b=>b.addEventListener('click',()=>{
+    document.querySelectorAll('#speed button').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on'); rate=+b.dataset.r; if(speaking) play();
+  }));
+  function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1600); }
+  document.getElementById('saveBtn').addEventListener('click',()=>toast('تم الحفظ في المحفوظات ✓'));
+  document.getElementById('shareBtn').addEventListener('click',()=>toast('تم نسخ النص للمشاركة ✓'));
+
+  document.querySelectorAll('[data-seg]').forEach(seg=>seg.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+    seg.querySelectorAll('button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+  })));
+  document.querySelectorAll('.toggle').forEach(t=>t.addEventListener('click',()=>t.classList.toggle('on')));
+
+  const params=new URLSearchParams(location.search);
+  if(params.has('shot')) document.body.classList.add('shot');
+  const start=(location.hash||'#splash').slice(1);
+  show(document.getElementById(start)?start:'splash');
+  if(params.has('hl')) highlight(+params.get('hl'));
+</script>
+</body>
+</html>
