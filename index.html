@@ -122,6 +122,8 @@
   .viewfinder video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
   .viewfinder video.on{display:block}
   .viewfinder video.on~.paper{display:none}
+  .item .del{margin-right:auto;background:none;border:none;font-size:22px;cursor:pointer;padding:6px;border-radius:10px}
+  .empty{color:var(--muted);text-align:center;padding:30px 10px;font-size:16px;line-height:1.8}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" defer></script>
 </head>
@@ -219,12 +221,7 @@
       <h2>المحفوظات</h2>
       <button class="iconbtn" aria-label="بحث">🔍</button>
     </div>
-    <div class="list">
-      <button class="item" data-go="reading"><div class="ic">🥛</div><div><b>علبة الحليب</b><small>اليوم • 9:30 ص</small></div><div class="go">◀</div></button>
-      <button class="item" data-go="reading"><div class="ic">📄</div><div><b>خطاب الكلية</b><small>أمس • 4:12 م</small></div><div class="go">◀</div></button>
-      <button class="item" data-go="reading"><div class="ic">🍽️</div><div><b>قائمة المطعم</b><small>28 نوفمبر</small></div><div class="go">◀</div></button>
-      <button class="item" data-go="reading"><div class="ic">💊</div><div><b>نشرة الدواء</b><small>25 نوفمبر</small></div><div class="go">◀</div></button>
-    </div>
+    <div class="list" id="savedList"></div>
     <nav class="bottomnav">
       <button data-go="home"><span>🏠</span>الرئيسية</button>
       <button class="on" data-go="saved"><span>🗂️</span>المحفوظات</button>
@@ -382,6 +379,30 @@
   }
   window.readImage = readImage;
 
+  // ---- saved texts (kept on the phone) ----
+  const KEY = 'ain-saved', DAY = 86400000;
+  function loadSaved(){ try{ return JSON.parse(localStorage.getItem(KEY)); }catch(e){ return null; } }
+  let saved = loadSaved() || [
+    {title:'علبة الحليب', ic:'🥛', text:TEXT, at:Date.now()},
+    {title:'خطاب الكلية', ic:'📄', text:'الكلية التقنية للبنات بالطائف. نفيدكم بأن موعد عرض مشاريع التخرج يوم الأحد القادم الساعة التاسعة صباحاً.', at:Date.now() - DAY},
+    {title:'قائمة المطعم', ic:'🍽️', text:'قائمة المطعم. برجر دجاج بخمسة وعشرين ريال. سلطة سيزر بثمانية عشر ريال. عصير برتقال طازج بعشرة ريالات.', at:Date.now() - 3*DAY},
+    {title:'فاتورة الكهرباء', ic:'🧾', text:'فاتورة الكهرباء لشهر نوفمبر. المبلغ المستحق مئتان وعشرون ريالاً. آخر موعد للسداد الخامس عشر من ديسمبر.', at:Date.now() - 6*DAY}
+  ];
+  function persist(){ try{ localStorage.setItem(KEY, JSON.stringify(saved)); }catch(e){} }
+  function fmt(ts){ try{ return new Date(ts).toLocaleString('ar-SA', {day:'numeric', month:'long', hour:'numeric', minute:'2-digit'}); }catch(e){ return ''; } }
+  const savedList = document.getElementById('savedList');
+  function renderSaved(){
+    if(!saved.length){ savedList.innerHTML = '<div class="empty">ما فيه نصوص محفوظة.<br>صوّر نص واضغط "حفظ".</div>'; return; }
+    savedList.innerHTML = saved.map((s,i)=>'<div class="item" role="button" tabindex="0" data-i="'+i+'"><div class="ic">'+esc(s.ic || '📄')+'</div><div><b>'+esc(s.title)+'</b><small>'+esc(fmt(s.at))+'</small></div><button class="del" data-del="'+i+'" aria-label="حذف">🗑️</button></div>').join('');
+  }
+  savedList.addEventListener('click', e => {
+    const d = e.target.closest('[data-del]');
+    if(d){ saved.splice(+d.dataset.del, 1); persist(); renderSaved(); toast('تم الحذف'); return; }
+    const it = e.target.closest('.item');
+    if(it){ setText(saved[+it.dataset.i].text); show('reading'); play(); }
+  });
+  renderSaved();
+
   // ---- voice settings ----
   let voiceIdx = 0;
   const RATES = [0.6, 0.75, 1, 1.25, 1.5];
@@ -437,7 +458,11 @@
     if(speaking) play();
   }));
   function toast(msg){ const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1800); }
-  document.getElementById('saveBtn').addEventListener('click',()=>toast('تم الحفظ في المحفوظات ✓'));
+  document.getElementById('saveBtn').addEventListener('click',()=>{
+    if(saved.some(s => s.text === TEXT)){ toast('النص محفوظ من قبل ✓'); return; }
+    saved.unshift({title: TEXT.split(/\s+/).slice(0,3).join(' '), ic:'📄', text: TEXT, at: Date.now()});
+    persist(); renderSaved(); toast('تم الحفظ في المحفوظات ✓');
+  });
   document.getElementById('shareBtn').addEventListener('click',()=>{
     try{ navigator.clipboard.writeText(TEXT).then(()=>toast('تم نسخ النص للمشاركة ✓'), ()=>toast('تم نسخ النص للمشاركة ✓')); }catch(e){ toast('تم نسخ النص للمشاركة ✓'); }
   });
