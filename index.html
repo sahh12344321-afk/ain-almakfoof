@@ -334,6 +334,7 @@
       if(m.status === 'recognizing text') procMsg.textContent = 'جاري قراءة النص... ' + Math.round(m.progress*100) + '%';
       else if(m.status) procMsg.textContent = 'تجهيز القارئ العربي (أول مرة فقط)...';
     }});
+    await worker.setParameters({tessedit_pageseg_mode: '6', preserve_interword_spaces: '1'});
     return worker;
   }
   function toCanvas(src){
@@ -362,6 +363,21 @@
     x.putImageData(img, 0, 0);
     return c;
   }
+  function grayCanvas(src){
+    const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
+    const L = Math.max(W, H), s = L > 2600 ? 2600 / L : (L < 1600 ? 1600 / L : 1);
+    const c = document.createElement('canvas'); c.width = Math.round(W*s); c.height = Math.round(H*s);
+    const x = c.getContext('2d', {willReadFrequently:true}); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height);
+    const img = x.getImageData(0, 0, c.width, c.height), p = img.data, hist = new Uint32Array(256);
+    for(let k = 0; k < p.length; k += 4){ const g = (p[k]*0.299 + p[k+1]*0.587 + p[k+2]*0.114) | 0; p[k] = g; hist[g]++; }
+    const n = p.length / 4; let lo = 0, hi = 255, acc = 0;
+    while(lo < 255 && (acc += hist[lo]) < n*0.01) lo++;
+    acc = 0; while(hi > 0 && (acc += hist[hi]) < n*0.01) hi--;
+    const span = Math.max(1, hi - lo);
+    for(let k = 0; k < p.length; k += 4){ let g = (p[k] - lo) * 255 / span; g = g < 0 ? 0 : g > 255 ? 255 : g; p[k] = p[k+1] = p[k+2] = g; }
+    x.putImageData(img, 0, 0);
+    return c;
+  }
   function cleanOCR(d){
     const lines = (d.lines && d.lines.length) ? d.lines : [{text: d.text || '', confidence: 100, words: []}];
     const out = [];
@@ -378,10 +394,14 @@
   async function readImage(src){
     procMsg.textContent = 'جاري قراءة النص...'; proc.classList.add('show');
     try{
-      const c = toCanvas(src);
       const w = await getWorker();
-      const r = await w.recognize(c);
-      setText(cleanOCR(r.data));
+      let best = '', bestScore = -1;
+      for(const c of [grayCanvas(src), toCanvas(src)]){
+        const r = await w.recognize(c);
+        const t = cleanOCR(r.data), score = (t.match(/[؀-ۿ]/g) || []).length * (r.data.confidence / 100);
+        if(score > bestScore){ bestScore = score; best = t; }
+      }
+      setText(best);
       proc.classList.remove('show'); show('reading'); play();
     }catch(e){
       proc.classList.remove('show');
