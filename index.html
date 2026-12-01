@@ -239,8 +239,8 @@
       <h2>الإعدادات</h2>
       <span style="width:46px"></span>
     </div>
-    <div class="set"><label>صوت القارئ</label><div class="seg" data-seg><button class="on">عربي فصيح</button><button>لهجة سعودية</button></div></div>
-    <div class="set"><label>سرعة القراءة</label><input type="range" min="1" max="5" value="3" aria-label="سرعة القراءة"></div>
+    <div class="set"><label>صوت القارئ</label><div class="seg" data-seg id="voiceSeg"><button class="on" data-v="0">الصوت الأول</button><button data-v="1">الصوت الثاني</button></div></div>
+    <div class="set"><label>سرعة القراءة</label><input type="range" id="rateRange" min="1" max="5" value="3" aria-label="سرعة القراءة"></div>
     <div class="set"><label>حجم الخط</label><div class="seg" data-seg><button>عادي</button><button class="on">كبير</button><button>كبير جداً</button></div></div>
     <div class="set"><div class="row">الاهتزاز للإرشاد<button class="toggle on" aria-label="الاهتزاز"></button></div></div>
     <div class="set"><div class="row">التباين العالي<button class="toggle on" aria-label="التباين العالي"></button></div></div>
@@ -313,8 +313,9 @@
   document.getElementById('shoot').addEventListener('click',()=>{
     unlockSpeech();
     try{ navigator.vibrate && navigator.vibrate(80); }catch(e){}
-    if(stream && video.videoWidth){ readImage(video); }
-    else { fileIn.setAttribute('capture','environment'); fileIn.click(); }
+    const mobile = matchMedia('(pointer:coarse)').matches;
+    if(stream && video.videoWidth && !mobile){ readImage(video); }
+    else { stopCam(); fileIn.setAttribute('capture','environment'); fileIn.click(); }
   });
   document.querySelectorAll('[data-pick]').forEach(b=>b.addEventListener('click',()=>{
     unlockSpeech(); fileIn.removeAttribute('capture'); fileIn.click();
@@ -325,12 +326,13 @@
     img.onload = ()=>{ readImage(img); URL.revokeObjectURL(img.src); };
     img.src = URL.createObjectURL(f); fileIn.value = '';
   });
+  fileIn.addEventListener('cancel',()=>{ if(document.getElementById('camera').classList.contains('active')) startCam(); });
 
   // ---- real text recognition (Arabic) ----
   async function getWorker(){
     if(worker) return worker;
     if(typeof Tesseract === 'undefined') throw new Error('nolib');
-    worker = await Tesseract.createWorker('ara', 1, { logger: m => {
+    worker = await Tesseract.createWorker(['ara','eng'], 1, { logger: m => {
       if(m.status === 'recognizing text') procMsg.textContent = 'جاري قراءة النص... ' + Math.round(m.progress*100) + '%';
       else if(m.status) procMsg.textContent = 'تجهيز القارئ العربي (أول مرة فقط)...';
     }});
@@ -338,10 +340,31 @@
   }
   function toCanvas(src){
     const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
-    const s = Math.min(1, 2000 / Math.max(W, H));
+    const L = Math.max(W, H), s = L > 2400 ? 2400 / L : (L < 1600 ? 1600 / L : 1);
     const c = document.createElement('canvas'); c.width = Math.round(W*s); c.height = Math.round(H*s);
-    const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)'; x.drawImage(src, 0, 0, c.width, c.height);
+    const x = c.getContext('2d', {willReadFrequently:true}); x.drawImage(src, 0, 0, c.width, c.height);
+    const img = x.getImageData(0, 0, c.width, c.height), p = img.data, hist = new Uint32Array(256);
+    for(let k = 0; k < p.length; k += 4){ const g = (p[k]*0.299 + p[k+1]*0.587 + p[k+2]*0.114) | 0; p[k] = g; hist[g]++; }
+    const n = p.length / 4; let lo = 0, hi = 255, acc = 0;
+    while(lo < 255 && (acc += hist[lo]) < n*0.02) lo++;
+    acc = 0; while(hi > 0 && (acc += hist[hi]) < n*0.02) hi--;
+    const span = Math.max(1, hi - lo);
+    for(let k = 0; k < p.length; k += 4){ let g = (p[k] - lo) * 255 / span; g = g < 0 ? 0 : g > 255 ? 255 : g; p[k] = p[k+1] = p[k+2] = g; }
+    x.putImageData(img, 0, 0);
     return c;
+  }
+  function cleanOCR(d){
+    const lines = (d.lines && d.lines.length) ? d.lines : [{text: d.text || '', confidence: 100, words: []}];
+    const out = [];
+    lines.forEach(l => {
+      if(l.confidence < 50) return;
+      let t = (l.words && l.words.length) ? l.words.filter(w => w.confidence >= 45).map(w => w.text).join(' ') : l.text;
+      t = t.replace(/[|_~^=©®«»"“”#\[\]{}<>\\\/*@$%&+]+/g, ' ').replace(/\s+/g, ' ').trim();
+      t = t.split(' ').filter(w => /[؀-ۿA-Za-z]{2,}|\d{2,}/.test(w)).join(' ');
+      if(t) out.push(t);
+    });
+    const s = out.join(' ');
+    return (s.match(/[؀-ۿA-Za-z]/g) || []).length >= 6 ? s : '';
   }
   async function readImage(src){
     procMsg.textContent = 'جاري قراءة النص...'; proc.classList.add('show');
@@ -349,7 +372,7 @@
       const c = toCanvas(src);
       const w = await getWorker();
       const r = await w.recognize(c);
-      setText(r.data.text.replace(/[|_~^=]+/g,' ').replace(/\s+/g,' '));
+      setText(cleanOCR(r.data));
       proc.classList.remove('show'); show('reading'); play();
     }catch(e){
       proc.classList.remove('show');
@@ -357,6 +380,26 @@
     }
   }
   window.readImage = readImage;
+
+  // ---- voice settings ----
+  let voiceIdx = 0;
+  const RATES = [0.6, 0.75, 1, 1.25, 1.5];
+  function arVoices(){ try{ return speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().startsWith('ar')); }catch(e){ return []; } }
+  function makeUtt(text){
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'ar-SA'; u.rate = rate;
+    const vs = arVoices();
+    if(vs.length) u.voice = vs[Math.min(voiceIdx, vs.length - 1)];
+    u.pitch = (voiceIdx === 1 && vs.length < 2) ? 1.5 : 1;
+    return u;
+  }
+  function sample(){ try{ speechSynthesis.cancel(); speechSynthesis.speak(makeUtt('هلا، هذا صوت القارئ في عين المكفوف')); }catch(e){} }
+  try{ speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); }catch(e){}
+  document.querySelectorAll('#voiceSeg button').forEach(b => b.addEventListener('click', () => { voiceIdx = +b.dataset.v; sample(); }));
+  document.getElementById('rateRange').addEventListener('change', e => {
+    rate = RATES[+e.target.value - 1];
+    document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', +x.dataset.r === rate));
+    sample();
+  });
 
   // ---- speech ----
   function highlight(i){
@@ -373,8 +416,7 @@
     let pos = 0; words.forEach(w=>{ const k = TEXT.indexOf(w, pos); starts.push(k); pos = k + w.length; });
     let gotBoundary = false, i = 0; highlight(0);
     try{
-      const u = new SpeechSynthesisUtterance(TEXT); u.lang = 'ar-SA'; u.rate = rate;
-      const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith('ar')); if(v) u.voice = v;
+      const u = makeUtt(TEXT);
       u.onboundary = e => { if(my !== token || (e.name && e.name !== 'word')) return; gotBoundary = true; let k = 0; while(k+1 < starts.length && starts[k+1] <= e.charIndex) k++; highlight(k); };
       u.onend = () => { if(my === token) stop(); };
       speechSynthesis.speak(u);
@@ -389,7 +431,9 @@
   document.getElementById('replay').addEventListener('click',play);
   document.querySelectorAll('#speed button').forEach(b=>b.addEventListener('click',()=>{
     document.querySelectorAll('#speed button').forEach(x=>x.classList.remove('on'));
-    b.classList.add('on'); rate = +b.dataset.r; if(speaking) play();
+    b.classList.add('on'); rate = +b.dataset.r;
+    try{ document.getElementById('rateRange').value = RATES.indexOf(rate) + 1; }catch(e){}
+    if(speaking) play();
   }));
   function toast(msg){ const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1800); }
   document.getElementById('saveBtn').addEventListener('click',()=>toast('تم الحفظ في المحفوظات ✓'));
