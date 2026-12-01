@@ -339,7 +339,7 @@
   }
   function toCanvas(src){
     const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
-    const L = Math.max(W, H), s = L > 2600 ? 2600 / L : (L < 1600 ? 1600 / L : 1);
+    const L = Math.max(W, H), s = L > 3200 ? 3200 / L : (L < 1600 ? 1600 / L : 1);
     const w = Math.round(W*s), h = Math.round(H*s);
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d', {willReadFrequently:true}); x.drawImage(src, 0, 0, w, h);
@@ -365,7 +365,7 @@
   }
   function grayCanvas(src){
     const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
-    const L = Math.max(W, H), s = L > 2600 ? 2600 / L : (L < 2400 ? 2400 / L : 1);
+    const L = Math.max(W, H), s = L > 3200 ? 3200 / L : (L < 2400 ? 2400 / L : 1);
     const c = document.createElement('canvas'); c.width = Math.round(W*s); c.height = Math.round(H*s);
     const x = c.getContext('2d', {willReadFrequently:true}); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height);
     const img = x.getImageData(0, 0, c.width, c.height), p = img.data, hist = new Uint32Array(256);
@@ -376,6 +376,12 @@
     const span = Math.max(1, hi - lo);
     for(let k = 0; k < p.length; k += 4){ let g = (p[k] - lo) * 255 / span; g = g < 0 ? 0 : g > 255 ? 255 : g; p[k] = p[k+1] = p[k+2] = g; }
     x.putImageData(img, 0, 0);
+    return c;
+  }
+  function rotate(src, deg){
+    const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
+    const c = document.createElement('canvas'); c.width = H; c.height = W;
+    const x = c.getContext('2d'); x.translate(H / 2, W / 2); x.rotate(deg * Math.PI / 180); x.drawImage(src, -W / 2, -H / 2);
     return c;
   }
   function cleanLine(l){
@@ -427,12 +433,17 @@
     procMsg.textContent = 'جاري قراءة النص...'; proc.classList.add('show');
     try{
       const w = await getWorker();
-      const results = [];
-      for(const c of [grayCanvas(src), toCanvas(src)]){
-        const r = await w.recognize(c);
-        results.push({H: c.height, lines: r.data.lines});
-      }
-      setText(mergeOCR(results));
+      const run = async (canvases, psm) => {
+        await w.setParameters({tessedit_pageseg_mode: psm});
+        const results = [];
+        for(const c of canvases){ const r = await w.recognize(c); results.push({H: c.height, lines: r.data.lines}); }
+        return mergeOCR(results);
+      };
+      let text = await run([grayCanvas(src), toCanvas(src)], '4');
+      if(!text){ procMsg.textContent = 'أحاول بطريقة ثانية...'; text = await run([grayCanvas(src), toCanvas(src)], '3'); }
+      for(const deg of [90, 270]){ if(text) break; procMsg.textContent = 'أدوّر الصورة وأحاول...'; text = await run([grayCanvas(rotate(src, deg))], '4'); }
+      await w.setParameters({tessedit_pageseg_mode: '4'});
+      setText(text);
       proc.classList.remove('show'); show('reading'); play();
     }catch(e){
       proc.classList.remove('show');
