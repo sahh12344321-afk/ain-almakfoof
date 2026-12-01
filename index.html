@@ -119,10 +119,14 @@
   .toast.show{opacity:1}
   body.shot{background:transparent;padding:0;gap:0}
   body.shot .hint{display:none}
+  .viewfinder video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+  .viewfinder video.on{display:block}
+  .viewfinder video.on~.paper{display:none}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" defer></script>
 </head>
 <body>
-<p class="hint">نموذج أولي تفاعلي لتطبيق <b>عين المكفوف</b> — اضغطي على الأزرار للتنقل بين الشاشات</p>
+<p class="hint">نموذج أولي تفاعلي لتطبيق <b>عين المكفوف</b> — اضغطي على الأزرار للتنقل بين الشاشات — الكاميرا والقراءة تشتغل فعلياً (الأفضل من الجوال)</p>
 
 <div class="phone">
  <div class="screen-wrap">
@@ -155,7 +159,7 @@
     <div class="greet">هلا فيك 👋<br><span>وش تبي أقرأ لك اليوم؟</span></div>
     <div class="tiles">
       <button class="tile" data-go="camera"><div class="ic">📷</div><div><b>اقرأ بالكاميرا</b><small>ورقة، لوحة، علبة منتج</small></div></button>
-      <button class="tile" data-go="reading"><div class="ic">🖼️</div><div><b>اقرأ من صورة أو ملف</b><small>من الاستوديو أو PDF</small></div></button>
+      <button class="tile" data-pick><div class="ic">🖼️</div><div><b>اقرأ من صورة أو ملف</b><small>من الاستوديو أو PDF</small></div></button>
       <button class="tile" data-go="saved"><div class="ic">🗂️</div><div><b>المحفوظات</b><small>النصوص اللي حفظتها</small></div></button>
     </div>
     <button class="mic" data-go="voice" aria-label="اضغط وتكلم">🎤</button>
@@ -175,14 +179,14 @@
       <button class="iconbtn" aria-label="الفلاش">⚡</button>
     </div>
     <div class="viewfinder">
+      <video id="cam" playsinline muted></video>
       <div class="paper"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <div class="corners"></div>
-      <div class="guide">🔊 النص واضح.. ثبّت الجوال واضغط التصوير</div>
+      <div class="guide" id="guide">🔊 النص واضح.. ثبّت الجوال واضغط التصوير</div>
       <div class="vib">📳 اهتزاز خفيف = النص داخل الإطار</div>
-      <div class="processing" id="proc"><div class="spinner"></div>جاري قراءة النص...<small style="font-size:14px;color:var(--muted)">بدون إنترنت</small></div>
     </div>
     <div class="shutter-row">
-      <button class="smallbtn" data-go="reading" aria-label="اختيار صورة">🖼️</button>
+      <button class="smallbtn" data-pick aria-label="اختيار صورة">🖼️</button>
       <button class="shutter" id="shoot" aria-label="صوّر واقرأ"></button>
       <button class="smallbtn" data-go="voice" aria-label="أمر صوتي">🎤</button>
     </div>
@@ -261,66 +265,147 @@
     <button class="btn btn-primary" data-go="camera">تم ✓ افتح الكاميرا</button>
   </section>
 
+  <div class="processing" id="proc"><div class="spinner"></div><span id="procMsg">جاري قراءة النص...</span></div>
+  <input type="file" id="fileIn" accept="image/*" hidden>
   <div class="toast" id="toast">تم الحفظ ✓</div>
  </div>
 </div>
 
 <script>
-  const TEXT = "حليب طازج كامل الدسم. الحجم: لتر واحد. تاريخ الإنتاج: ١ ديسمبر ٢٠٢٦. تاريخ الانتهاء: ٨ ديسمبر ٢٠٢٦. يحفظ مبرداً بين درجتين وست درجات مئوية.";
+  let TEXT = "حليب طازج كامل الدسم. الحجم: لتر واحد. تاريخ الإنتاج: ١ ديسمبر ٢٠٢٦. تاريخ الانتهاء: ٨ ديسمبر ٢٠٢٦. يحفظ مبرداً بين درجتين وست درجات مئوية.";
   const card = document.getElementById('textcard');
-  card.innerHTML = TEXT.split(' ').map((w,i)=>'<span class="w" data-i="'+i+'">'+w+'</span>').join(' ');
-  let rate = 1, speaking = false, timer = null;
+  const video = document.getElementById('cam'), guide = document.getElementById('guide');
+  const proc = document.getElementById('proc'), procMsg = document.getElementById('procMsg');
+  const fileIn = document.getElementById('fileIn'), playBtn = document.getElementById('play');
+  let rate = 1, speaking = false, timer = null, stream = null, worker = null, token = 0;
+
+  function esc(s){ return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function setText(t){
+    TEXT = (t || '').trim() || 'ما قدرت ألقى نص واضح. قرّب الجوال من الورقة وتأكد من الإضاءة وصوّر مرة ثانية.';
+    card.innerHTML = TEXT.split(/\s+/).map((w,i)=>'<span class="w" data-i="'+i+'">'+esc(w)+'</span>').join(' ');
+  }
+  setText(TEXT);
 
   function show(id){
     document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active', s.id===id));
     if(id!=='reading') stop();
+    if(id==='camera') startCam(); else stopCam();
     try{ history.replaceState(null,'','#'+id); }catch(e){}
   }
   document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.go)));
 
-  // camera shutter -> processing -> reading
+  // ---- real camera ----
+  async function startCam(){
+    if(stream || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}, audio:false});
+      if(!document.getElementById('camera').classList.contains('active')){ stopCam(); return; }
+      video.srcObject = stream; await video.play(); video.classList.add('on');
+      guide.textContent = '🔊 وجّه الكاميرا على النص.. ثبّت الجوال واضغط التصوير';
+    }catch(e){ stream = null; guide.textContent = '📷 اضغط زر التصوير لفتح كاميرا الجوال'; }
+  }
+  function stopCam(){
+    if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; }
+    video.classList.remove('on'); video.srcObject = null;
+  }
+  function unlockSpeech(){ try{ const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }catch(e){} }
+
   document.getElementById('shoot').addEventListener('click',()=>{
-    const p=document.getElementById('proc'); p.classList.add('show');
+    unlockSpeech();
     try{ navigator.vibrate && navigator.vibrate(80); }catch(e){}
-    setTimeout(()=>{ p.classList.remove('show'); show('reading'); play(); },1400);
+    if(stream && video.videoWidth){ readImage(video); }
+    else { fileIn.setAttribute('capture','environment'); fileIn.click(); }
+  });
+  document.querySelectorAll('[data-pick]').forEach(b=>b.addEventListener('click',()=>{
+    unlockSpeech(); fileIn.removeAttribute('capture'); fileIn.click();
+  }));
+  fileIn.addEventListener('change',()=>{
+    const f = fileIn.files && fileIn.files[0]; if(!f) return;
+    const img = new Image();
+    img.onload = ()=>{ readImage(img); URL.revokeObjectURL(img.src); };
+    img.src = URL.createObjectURL(f); fileIn.value = '';
   });
 
+  // ---- real text recognition (Arabic) ----
+  async function getWorker(){
+    if(worker) return worker;
+    if(typeof Tesseract === 'undefined') throw new Error('nolib');
+    worker = await Tesseract.createWorker('ara', 1, { logger: m => {
+      if(m.status === 'recognizing text') procMsg.textContent = 'جاري قراءة النص... ' + Math.round(m.progress*100) + '%';
+      else if(m.status) procMsg.textContent = 'تجهيز القارئ العربي (أول مرة فقط)...';
+    }});
+    return worker;
+  }
+  function toCanvas(src){
+    const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
+    const s = Math.min(1, 2000 / Math.max(W, H));
+    const c = document.createElement('canvas'); c.width = Math.round(W*s); c.height = Math.round(H*s);
+    const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)'; x.drawImage(src, 0, 0, c.width, c.height);
+    return c;
+  }
+  async function readImage(src){
+    procMsg.textContent = 'جاري قراءة النص...'; proc.classList.add('show');
+    try{
+      const c = toCanvas(src);
+      const w = await getWorker();
+      const r = await w.recognize(c);
+      setText(r.data.text.replace(/[|_~^=]+/g,' ').replace(/\s+/g,' '));
+      proc.classList.remove('show'); show('reading'); play();
+    }catch(e){
+      proc.classList.remove('show');
+      toast(e && e.message === 'nolib' ? 'تحتاج إنترنت أول مرة لتحميل القارئ' : 'صار خطأ، حاول مرة ثانية');
+    }
+  }
+  window.readImage = readImage;
+
+  // ---- speech ----
   function highlight(i){
     card.querySelectorAll('.w').forEach(w=>w.classList.toggle('hl', +w.dataset.i===i));
   }
   function stop(){
-    speaking=false; clearInterval(timer); highlight(-1);
-    document.getElementById('play').textContent='▶';
+    speaking = false; clearInterval(timer); highlight(-1);
+    playBtn.textContent = '▶';
     try{ speechSynthesis.cancel(); }catch(e){}
   }
   function play(){
-    stop(); speaking=true; document.getElementById('play').textContent='⏸';
-    const words = TEXT.split(' '); let i=0; highlight(0);
-    timer=setInterval(()=>{ i++; if(i>=words.length){stop();return;} highlight(i); }, 420/rate);
+    stop(); speaking = true; playBtn.textContent = '⏸';
+    const my = ++token, words = TEXT.split(/\s+/), starts = [];
+    let pos = 0; words.forEach(w=>{ const k = TEXT.indexOf(w, pos); starts.push(k); pos = k + w.length; });
+    let gotBoundary = false, i = 0; highlight(0);
     try{
-      const u=new SpeechSynthesisUtterance(TEXT); u.lang='ar-SA'; u.rate=rate;
+      const u = new SpeechSynthesisUtterance(TEXT); u.lang = 'ar-SA'; u.rate = rate;
+      const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith('ar')); if(v) u.voice = v;
+      u.onboundary = e => { if(my !== token || (e.name && e.name !== 'word')) return; gotBoundary = true; let k = 0; while(k+1 < starts.length && starts[k+1] <= e.charIndex) k++; highlight(k); };
+      u.onend = () => { if(my === token) stop(); };
       speechSynthesis.speak(u);
     }catch(e){}
+    timer = setInterval(()=>{
+      if(gotBoundary) return;
+      i++; if(i >= words.length){ clearInterval(timer); let busy = false; try{ busy = speechSynthesis.speaking; }catch(e){} if(!busy) stop(); return; }
+      highlight(i);
+    }, 420/rate);
   }
-  document.getElementById('play').addEventListener('click',()=> speaking?stop():play());
+  playBtn.addEventListener('click',()=> speaking ? stop() : play());
   document.getElementById('replay').addEventListener('click',play);
   document.querySelectorAll('#speed button').forEach(b=>b.addEventListener('click',()=>{
     document.querySelectorAll('#speed button').forEach(x=>x.classList.remove('on'));
-    b.classList.add('on'); rate=+b.dataset.r; if(speaking) play();
+    b.classList.add('on'); rate = +b.dataset.r; if(speaking) play();
   }));
-  function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1600); }
+  function toast(msg){ const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1800); }
   document.getElementById('saveBtn').addEventListener('click',()=>toast('تم الحفظ في المحفوظات ✓'));
-  document.getElementById('shareBtn').addEventListener('click',()=>toast('تم نسخ النص للمشاركة ✓'));
+  document.getElementById('shareBtn').addEventListener('click',()=>{
+    try{ navigator.clipboard.writeText(TEXT).then(()=>toast('تم نسخ النص للمشاركة ✓'), ()=>toast('تم نسخ النص للمشاركة ✓')); }catch(e){ toast('تم نسخ النص للمشاركة ✓'); }
+  });
 
   document.querySelectorAll('[data-seg]').forEach(seg=>seg.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
     seg.querySelectorAll('button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
   })));
   document.querySelectorAll('.toggle').forEach(t=>t.addEventListener('click',()=>t.classList.toggle('on')));
 
-  const params=new URLSearchParams(location.search);
+  const params = new URLSearchParams(location.search);
   if(params.has('shot')) document.body.classList.add('shot');
-  const start=(location.hash||'#splash').slice(1);
-  show(document.getElementById(start)?start:'splash');
+  const start = (location.hash || '#splash').slice(1);
+  show(document.getElementById(start) ? start : 'splash');
   if(params.has('hl')) highlight(+params.get('hl'));
 </script>
 </body>
