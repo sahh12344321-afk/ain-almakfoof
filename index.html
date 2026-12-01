@@ -330,7 +330,7 @@
   async function getWorker(){
     if(worker) return worker;
     if(typeof Tesseract === 'undefined') throw new Error('nolib');
-    worker = await Tesseract.createWorker(['ara','eng'], 1, { logger: m => {
+    worker = await Tesseract.createWorker('ara', 1, { logger: m => {
       if(m.status === 'recognizing text') procMsg.textContent = 'جاري قراءة النص... ' + Math.round(m.progress*100) + '%';
       else if(m.status) procMsg.textContent = 'تجهيز القارئ العربي (أول مرة فقط)...';
     }});
@@ -338,16 +338,27 @@
   }
   function toCanvas(src){
     const W = src.videoWidth || src.naturalWidth || src.width, H = src.videoHeight || src.naturalHeight || src.height;
-    const L = Math.max(W, H), s = L > 2400 ? 2400 / L : (L < 1600 ? 1600 / L : 1);
-    const c = document.createElement('canvas'); c.width = Math.round(W*s); c.height = Math.round(H*s);
-    const x = c.getContext('2d', {willReadFrequently:true}); x.drawImage(src, 0, 0, c.width, c.height);
-    const img = x.getImageData(0, 0, c.width, c.height), p = img.data, hist = new Uint32Array(256);
-    for(let k = 0; k < p.length; k += 4){ const g = (p[k]*0.299 + p[k+1]*0.587 + p[k+2]*0.114) | 0; p[k] = g; hist[g]++; }
-    const n = p.length / 4; let lo = 0, hi = 255, acc = 0;
-    while(lo < 255 && (acc += hist[lo]) < n*0.02) lo++;
-    acc = 0; while(hi > 0 && (acc += hist[hi]) < n*0.02) hi--;
-    const span = Math.max(1, hi - lo);
-    for(let k = 0; k < p.length; k += 4){ let g = (p[k] - lo) * 255 / span; g = g < 0 ? 0 : g > 255 ? 255 : g; p[k] = p[k+1] = p[k+2] = g; }
+    const L = Math.max(W, H), s = L > 2600 ? 2600 / L : (L < 1600 ? 1600 / L : 1);
+    const w = Math.round(W*s), h = Math.round(H*s);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d', {willReadFrequently:true}); x.drawImage(src, 0, 0, w, h);
+    const img = x.getImageData(0, 0, w, h), p = img.data, g = new Uint8Array(w*h);
+    let total = 0;
+    for(let k = 0, q = 0; q < g.length; k += 4, q++){ g[q] = (p[k]*0.299 + p[k+1]*0.587 + p[k+2]*0.114) | 0; total += g[q]; }
+    if(total / g.length < 110){ for(let q = 0; q < g.length; q++) g[q] = 255 - g[q]; }
+    // adaptive threshold: cleans shadows and uneven light on paper
+    const I = new Uint32Array((w+1)*(h+1));
+    for(let yy = 1; yy <= h; yy++){ let row = 0; for(let xx = 1; xx <= w; xx++){ row += g[(yy-1)*w + xx-1]; I[yy*(w+1)+xx] = I[(yy-1)*(w+1)+xx] + row; } }
+    const r = Math.max(8, Math.round(Math.max(w, h) / 32)) >> 1;
+    for(let yy = 0; yy < h; yy++){
+      const y1 = Math.max(0, yy-r), y2 = Math.min(h, yy+r+1);
+      for(let xx = 0; xx < w; xx++){
+        const x1 = Math.max(0, xx-r), x2 = Math.min(w, xx+r+1);
+        const sum = I[y2*(w+1)+x2] - I[y1*(w+1)+x2] - I[y2*(w+1)+x1] + I[y1*(w+1)+x1];
+        const v = g[yy*w+xx] * (x2-x1) * (y2-y1) < sum * 0.85 ? 0 : 255;
+        const k = (yy*w+xx)*4; p[k] = p[k+1] = p[k+2] = v; p[k+3] = 255;
+      }
+    }
     x.putImageData(img, 0, 0);
     return c;
   }
@@ -356,7 +367,7 @@
     const out = [];
     lines.forEach(l => {
       if(l.confidence < 50) return;
-      let t = (l.words && l.words.length) ? l.words.filter(w => w.confidence >= 45).map(w => w.text).join(' ') : l.text;
+      let t = (l.words && l.words.length) ? l.words.filter(w => w.confidence >= 45 && (!/[A-Za-z]/.test(w.text) || w.confidence >= 85)).map(w => w.text).join(' ') : l.text;
       t = t.replace(/[|_~^=©®«»"“”#\[\]{}<>\\\/*@$%&+]+/g, ' ').replace(/\s+/g, ' ').trim();
       t = t.split(' ').filter(w => /[؀-ۿA-Za-z]{2,}|\d{2,}/.test(w)).join(' ');
       if(t) out.push(t);
