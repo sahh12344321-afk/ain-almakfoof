@@ -296,6 +296,7 @@
 
   // ---- real camera ----
   async function startCam(){
+    if(matchMedia('(pointer:coarse)').matches){ guide.textContent = '📷 اضغط زر التصوير وصوّر النص بكاميرا الجوال'; return; }
     if(stream || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
     try{
       stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}, audio:false});
